@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Chat</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0b0e14; color: #dfe5f0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { background: radial-gradient(1200px 700px at 50% 30%, #1a2233 0%, #0b0e14 70%); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.brand { font: 900 24px/1 "Arial Black", Roboto, sans-serif; letter-spacing: .14em; white-space: nowrap; } .brand b { color: #5ee0c6; }
+.sub { color: #8591a8; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; margin-top: 5px; }
+p { margin: 0 0 10px; color: #aab4c8; } p.bad { color: #ff9a8a; } p.good { color: #9fe0b0; }
+input, select, textarea { background: #080b11; color: #fff; border: 1px solid #33405a; padding: 10px 12px; font: 14px/1.45 system-ui, sans-serif; outline: none; }
+input:focus, select:focus, textarea:focus { border-color: #5ee0c6; }
+button { background: #5ee0c6; color: #06211c; border: 0; padding: 10px 18px; font: 800 12px/1 system-ui, sans-serif; letter-spacing: .14em; cursor: pointer; }
+button:hover { filter: brightness(1.1); } button:disabled { opacity: .45; cursor: default; filter: none; }
+button.ghost { background: none; color: #8591a8; border: 1px solid #33405a; font-weight: 600; } button.ghost:hover { color: #dfe5f0; border-color: #5ee0c6; }
+button.red { background: #ff7a6a; color: #2a0804; }
+.card { background: rgba(13, 17, 26, .92); border: 1px solid #263044; border-top: 3px solid #5ee0c6; box-shadow: 0 24px 70px rgba(0, 0, 0, .55); }
+#gate { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 18px; }
+#gate .card { width: min(440px, 94vw); padding: 24px 26px 22px; } #gate .sub { margin-bottom: 18px; }
+#gate input { width: 100%; margin-bottom: 10px; font-family: monospace; font-size: 15px; } #gate button { width: 100%; padding: 13px; }
+#app { position: fixed; inset: 0; display: grid; grid-template-columns: 250px 1fr; grid-template-rows: auto 1fr; }
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: 18px; padding: 12px 18px; background: rgba(9, 12, 19, .95); border-bottom: 1px solid #263044; border-top: 3px solid #5ee0c6; }
+#meter { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; justify-content: flex-end; font-size: 12px; color: #8591a8; }
+#meter .bar { position: relative; width: 190px; height: 10px; background: #080b11; border: 1px solid #33405a; flex: none; }
+#meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #5ee0c6; } #meter .bar i.all { background: #33405a; }
+#meter .bar s { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #f0c060; }
+#meter .txt { text-align: right; line-height: 1.35; } #meter .txt b { color: #dfe5f0; font-weight: 600; }
+#whoami { font-size: 12px; color: #6f7b92; white-space: nowrap; }
+aside { border-right: 1px solid #263044; background: rgba(9, 12, 19, .7); display: flex; flex-direction: column; min-height: 0; }
+aside .top { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+#chats { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+.ci { display: block; width: 100%; text-align: left; background: none; color: #aab4c8; border: 0; border-left: 3px solid transparent; padding: 8px 10px; font: 13px/1.35 system-ui, sans-serif; letter-spacing: 0; cursor: pointer; }
+.ci:hover { background: #121826; filter: none; } .ci.on { background: #17202f; color: #fff; border-left-color: #5ee0c6; }
+.ci small { display: block; color: #6f7b92; font-size: 11px; margin-top: 2px; } .ci .dot { color: #f0c060; }
+main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+#bar2 { display: flex; align-items: center; gap: 10px; padding: 8px 18px; border-bottom: 1px solid #1b2333; font-size: 12px; color: #6f7b92; min-height: 42px; }
+#bar2 .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: monospace; }
+#bar2 button { padding: 6px 10px; font-size: 11px; }
+#log { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: min(900px, 92%); padding: 10px 14px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.msg > small { display: block; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; opacity: .65; margin-bottom: 4px; }
+.msg.me { align-self: flex-end; background: #17403a; color: #e8fffa; white-space: pre-wrap; }
+.msg.bot { align-self: flex-start; background: #1a2131; color: #dfe5f0; width: min(900px, 92%); }
+.msg.bot.live { border-left: 3px solid #f0c060; }
+.msg .err { color: #ff9a8a; margin-top: 6px; } .msg .stopped { color: #f0c060; margin-top: 6px; }
+.md p { margin: 0 0 8px; color: inherit; } .md p:last-child { margin: 0; }
+.md code { background: #0b0f17; padding: 1px 5px; font: 12.5px Consolas, monospace; }
+.md pre, .file pre { background: #080b11; border: 1px solid #263044; padding: 10px 12px; overflow: auto; max-height: 460px; font: 12.5px/1.45 Consolas, monospace; margin: 6px 0; white-space: pre; }
+.md pre code { background: none; padding: 0; }
+.md h3 { font-size: 15px; margin: 10px 0 6px; color: #fff; } .md ul, .md ol { margin: 4px 0 8px; padding-left: 22px; }
+.steps { margin-top: 8px; font: 12px/1.6 Consolas, monospace; color: #8591a8; } .steps div::before { content: '> '; color: #5ee0c6; }
+.files { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.file { border: 1px solid #263044; background: #0d1119; }
+.file .fh { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; font: 12.5px Consolas, monospace; color: #dfe5f0; }
+.file .fh span { flex: 1; } .file .fh small { color: #6f7b92; } .file .fh button { padding: 5px 9px; font-size: 10.5px; }
+.file pre { margin: 0; border: 0; border-top: 1px solid #263044; }
+.meta { margin-top: 8px; font-size: 11px; color: #6f7b92; }
+.empty { margin: auto; text-align: center; color: #6f7b92; max-width: 460px; } .empty b { color: #dfe5f0; display: block; font-size: 17px; margin-bottom: 6px; }
+#composer { padding: 12px 18px 16px; border-top: 1px solid #263044; background: rgba(9, 12, 19, .85); }
+#composer textarea { width: 100%; height: 76px; resize: vertical; display: block; }
+#composer .row { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+#csay { flex: 1; font-size: 12px; color: #8591a8; min-width: 160px; } #csay.bad { color: #ff9a8a; }
+#composer select { padding: 8px 10px; }
+#passes { position: fixed; inset: 0; background: rgba(4, 6, 10, .75); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 5; }
+#passes .card { width: min(660px, 96vw); max-height: 92vh; overflow: auto; padding: 20px 22px; }
+#passes h2 { margin: 0 0 4px; font: 900 18px/1.2 "Arial Black", Roboto, sans-serif; letter-spacing: .1em; }
+#passes .form { display: grid; grid-template-columns: 1fr 130px 130px; gap: 8px; margin: 12px 0 8px; }
+#passes label { font-size: 11px; color: #8591a8; letter-spacing: .12em; text-transform: uppercase; display: block; margin-bottom: 4px; }
+#passes .form input, #passes .form select { width: 100%; }
+#passes .tick { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #aab4c8; margin: 0 0 12px; text-transform: none; letter-spacing: 0; }
+#newpass { background: #10261f; border: 1px solid #2c6b5a; padding: 12px 14px; margin: 10px 0; font-family: monospace; font-size: 15px; }
+#newpass div { margin: 2px 0; } #newpass b { color: #5ee0c6; user-select: all; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+td, th { text-align: left; padding: 6px; border-bottom: 1px solid #1b2333; } th { color: #6f7b92; font-weight: 600; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
+@media (max-width: 760px) { #app { grid-template-columns: 1fr; } aside { display: none; } header { flex-wrap: wrap; } #meter .bar { width: 110px; } #passes .form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div id="gate"><div class="card">
+  <div class="brand">CLAUDE <b>CHAT</b></div>
+  <div class="sub">claude code, on your pc</div>
+  <p id="gsay">Connecting to the PC...</p>
+  <div id="gform" hidden>
+    <input id="guser" autocomplete="username" spellcheck="false" placeholder="User">
+    <input id="gpass" type="password" autocomplete="current-password" placeholder="Pass">
+    <button id="glogin">SIGN IN</button>
+  </div>
+</div></div>
+
+<div id="app" hidden>
+  <header>
+    <div><div class="brand">CLAUDE <b>CHAT</b></div><div class="sub">claude code, on your pc</div></div>
+    <div id="meter"><div class="txt" id="mtxt"></div><div class="bar" title="Grey: the whole 5-hour window. Teal: Claude Chat. Yellow line: Claude Chat's limit."><i class="all" id="mall"></i><i id="mapp"></i><s id="mcap"></s></div></div>
+    <div id="whoami"></div>
+  </header>
+  <aside>
+    <div class="top">
+      <button id="newchat">+ NEW CHAT</button>
+      <button class="ghost" id="openpasses" hidden>TEMPORARY PASSES</button>
+      <button class="ghost" id="signout" hidden>SIGN OUT</button>
+    </div>
+    <div id="chats"></div>
+  </aside>
+  <main>
+    <div id="bar2"><span class="path" id="path"></span><button class="ghost" id="openfolder" hidden>OPEN FOLDER ON THE PC</button><button class="ghost" id="delchat" hidden>REMOVE CHAT</button></div>
+    <div id="log"></div>
+    <div id="composer">
+      <textarea id="text" maxlength="12000" placeholder="Tell Claude what to make. Enter sends, Shift+Enter for a new line."></textarea>
+      <div class="row">
+        <span id="csay"></span>
+        <select id="model" title="Which Claude model does the request"></select>
+        <button class="red" id="stop" hidden>STOP</button>
+        <button id="send">SEND</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="passes" hidden><div class="card">
+  <h2>TEMPORARY PASSES</h2>
+  <p>A user and pass for someone else. They see only their own chats, can't use Opus or open folders on the PC, and share the same usage limit.</p>
+  <div class="form">
+    <div><label for="plabel">Who is it for</label><input id="plabel" maxlength="40" placeholder="e.g. Levi"></div>
+    <div><label for="phours">Lasts</label><select id="phours"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">1 week</option><option value="720">30 days</option></select></div>
+    <div><label for="pmax">Requests</label><select id="pmax"><option value="5">5</option><option value="20" selected>20</option><option value="100">100</option><option value="0">No limit</option></select></div>
+  </div>
+  <label class="tick"><input type="checkbox" id="pfull"> Owner access (for your own other browser: sees everything, can make passes)</label>
+  <div style="display:flex;gap:10px"><button id="pmake">MAKE PASS</button><button class="ghost" id="pclose">CLOSE</button></div>
+  <div id="newpass" hidden></div>
+  <table><thead><tr><th>User</th><th>For</th><th>Ends</th><th>Used</th><th></th></tr></thead><tbody id="plist"></tbody></table>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W" crossorigin="anonymous"></script>
+<script>
+/* CLAUDE CHAT: a chat with Claude Code on the owner's PC. Its own thing (not part of Huntington Games). Open it by pasting this
+   whole file into jsfiddle (or jsbin), or from any https page. On the PC, helper.mjs (always on, started at login) listens on
+   the public MQTT brokers below; this page talks on the first one that answers.
+   SEALED: everything is encrypted for the PC's PUBLIC key below (ECDH P-256 -> HKDF-SHA256 -> AES-256-GCM, a new key pair each
+   time the page opens), so the public brokers carry only noise. Nothing secret is in this page: the private key never leaves the PC.
+   SIGN-IN: user 13579 / pass 13579 works once (the owner's first time); the PC hands back a token, kept in this browser, and the
+   page signs in with it from then on. The owner makes temporary passes for other people in TEMPORARY PASSES.
+   THE WORK: each message is a Claude Code run in the chat's own new folder on the PC (Claude Work/Claude Chat Projects); the files
+   it saves come back here with their code. The PC stops Claude Chat at 25% of the 5-hour window (the bar at the top).
+   The PC's key changes only if ~/claude-chat/key.json is lost: then put the new one (node helper.mjs --pub) here. */
+(function () {
+  var PUB = 'BAvk+rfRobr5DMqXjlex7gqmDBkqH5tcTKJgd1AeFJ553uvW8K4y1aBlJriE6A8IsYXcVEFgJzd7gnIeHieuQAg=';
+  var BROKERS = [['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
+  var TOKEN_KEY = 'hgcc_token', SUB = window.crypto && crypto.subtle;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function clock(t) { return new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
+  function when(t) { var d = new Date(t), n = new Date(); return (d.toDateString() === n.toDateString() ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ') + clock(t); }
+  function size(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function b64(buf) { var a = new Uint8Array(buf), s = ''; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function unb64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+  function rid() { return hex(crypto.getRandomValues(new Uint8Array(6))); }
+  function token() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  function setToken(t) { try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch (e) { } }
+
+  /* ---- the line to the PC */
+  var L = { client: null, aes: null, myPub: '', room: '', out: '', up: false, waits: {}, parts: {}, onEvent: null, onState: null };
+  function seal(obj) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return SUB.encrypt({ name: 'AES-GCM', iv: iv }, L.aes, new TextEncoder().encode(JSON.stringify(obj))).then(function (ct) { return JSON.stringify({ k: L.myPub, v: b64(iv), d: b64(ct) }); });
+  }
+  function unseal(s) { var i = s.indexOf('.'); return SUB.decrypt({ name: 'AES-GCM', iv: unb64(s.slice(0, i)) }, L.aes, unb64(s.slice(i + 1))).then(function (pt) { return JSON.parse(new TextDecoder().decode(pt)); }); }
+  function keys() {      /* a new key pair for this visit, and the shared AES key with the PC */
+    var server = unb64(PUB), mine;
+    return SUB.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']).then(function (kp) { mine = kp; return SUB.exportKey('raw', kp.publicKey); }).then(function (raw) {
+      L.myPub = b64(raw);
+      return Promise.all([SUB.digest('SHA-256', server), SUB.digest('SHA-256', raw), SUB.importKey('raw', server, { name: 'ECDH', namedCurve: 'P-256' }, false, [])]).then(function (a) {
+        L.room = 'hgcc1/' + hex(a[0]).slice(0, 16); L.out = L.room + '/out/' + hex(a[1]).slice(0, 16);
+        return SUB.deriveBits({ name: 'ECDH', public: a[2] }, mine.privateKey, 256);
+      }).then(function (bits) { return SUB.importKey('raw', bits, 'HKDF', false, ['deriveKey']); }).then(function (hk) {
+        return SUB.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: raw, info: new TextEncoder().encode('hgcc1') }, hk, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }).then(function (aes) { L.aes = aes; });
+    });
+  }
+  function connect(i) {
+    i = i || 0; if (i >= BROKERS.length) { state(false, 'none'); return setTimeout(function () { connect(0); }, 5000); }
+    var b = BROKERS[i], opt = { protocolVersion: 4, clean: true, reconnectPeriod: 0, connectTimeout: 8000, clientId: 'hgcc' + rid() }, done = false;
+    if (b[1]) { opt.username = b[1]; opt.password = b[2]; }
+    var c; try { c = mqtt.connect(b[0], opt); } catch (e) { return connect(i + 1); }
+    function fail() { if (done) return; done = true; try { c.end(true); } catch (e) { } if (L.client === c) { L.client = null; L.up = false; state(false); setTimeout(function () { connect(0); }, 2000); } else connect(i + 1); }
+    var t = setTimeout(fail, 10000);
+    c.on('connect', function () {
+      c.subscribe(L.out, { qos: 0 }, function (err) {
+        if (err) return fail(); clearTimeout(t); L.client = c; L.up = true; state(true);
+        for (var k in L.waits) L.waits[k].send();       /* anything waiting goes again on the new line */
+      });
+    });
+    c.on('message', function (topic, payload) {
+      var p; try { p = JSON.parse(payload.toString()); } catch (e) { return; }
+      var bag = L.parts[p.m] || (L.parts[p.m] = { n: p.n, got: 0, s: [], at: Date.now() }); if (bag.s[p.i] != null) return; bag.s[p.i] = p.s; bag.got++;
+      if (bag.got < bag.n) return; delete L.parts[p.m];
+      unseal(bag.s.join('')).then(function (m) {
+        if (m.re && L.waits[m.re]) { var w = L.waits[m.re]; delete L.waits[m.re]; clearInterval(w.timer); if (m.err) { var e = new Error(m.err); e.signin = m.signin; w.no(e); } else w.ok(m); }
+        else if (m.ev && L.onEvent) L.onEvent(m);
+      }, function () { });
+    });
+    c.on('close', fail); c.on('error', fail);
+  }
+  function state(up, why) { if (L.onState) L.onState(up, why); }
+  function ask(op, args) {     /* a request to the PC; sent again (same id: the PC answers a repeat with its first answer) until it answers */
+    return new Promise(function (ok, no) {
+      var id = rid(), q = args || {}, tries = 0; q.op = op; q.id = id;
+      var w = L.waits[id] = { ok: ok, no: no, send: function () { if (!L.up) return; q.t = Date.now(); seal(q).then(function (s) { if (L.client) L.client.publish(L.room + '/in', s, { qos: 0 }); }); } };
+      w.send();
+      w.timer = setInterval(function () { if (++tries >= 4) { clearInterval(w.timer); delete L.waits[id]; var e = new Error('The PC did not answer. It has to be on, with Windows signed in (Claude Chat starts with it).'); e.pcDown = true; return no(e); } w.send(); }, 7000);
+    });
+  }
+
+  /* ---- a small, safe markdown: code fences, inline code, bold, headings, lists, paragraphs */
+  function md(src) {
+    var out = [], parts = String(src || '').split(/```([^\n`]*)\n?([\s\S]*?)(?:```|$)/);
+    function inl(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+    for (var i = 0; i < parts.length; i++) {
+      if (i % 3 === 1) { out.push('<pre><code>' + esc(parts[i + 1].replace(/\n$/, '')) + '</code></pre>'); i++; continue; }
+      parts[i].split(/\n{2,}/).forEach(function (b) {
+        if (!b.trim()) return; var lines = b.split('\n');
+        if (lines.every(function (l) { return /^\s*([-*]|\d+\.)\s+/.test(l); })) { var ol = /^\s*\d+\./.test(lines[0]); out.push((ol ? '<ol>' : '<ul>') + lines.map(function (l) { return '<li>' + inl(l.replace(/^\s*([-*]|\d+\.)\s+/, '')) + '</li>'; }).join('') + (ol ? '</ol>' : '</ul>')); return; }
+        var h = /^#{1,3}\s+(.*)$/.exec(b); if (h && lines.length === 1) { out.push('<h3>' + inl(h[1]) + '</h3>'); return; }
+        out.push('<p>' + lines.map(inl).join('<br>') + '</p>');
+      });
+    }
+    return out.join('');
+  }
+
+  /* ---- the page */
+  var ME = null, CHAT = null, CHATS = [], LIVE = null, SYNC = 0;
+  function gsay(t, cls) { $('gsay').textContent = t; $('gsay').className = cls || ''; }
+  function csay(t, cls) { $('csay').textContent = t; $('csay').className = cls || ''; }
+  function showGate(t, cls, form) { $('app').hidden = true; $('gate').hidden = false; gsay(t, cls); $('gform').hidden = !form; if (form) try { $('guser').focus(); } catch (e) { } }
+  function hello() {
+    ask('hello', { token: token() }).then(function (m) {
+      if (!m.me) { if (token()) setToken(''); return showGate(m.firstTime ? 'First time: sign in once with the starting user and pass. After that this browser signs in by itself.' : 'Sign in with the pass you were given.', '', true); }
+      enter(m.me);
+    }, function (e) { showGate(e.message, 'bad', false); setTimeout(hello, 8000); });
+  }
+  function login() {
+    $('glogin').disabled = true; gsay('Checking...');
+    ask('login', { user: $('guser').value, pass: $('gpass').value }).then(function (m) { $('glogin').disabled = false; $('gpass').value = ''; setToken(m.token); enter(m.me); },
+      function (e) { $('glogin').disabled = false; gsay(e.message, 'bad'); });
+  }
+  $('glogin').onclick = login;
+  $('gpass').onkeydown = $('guser').onkeydown = function (e) { if (e.key === 'Enter') login(); };
+  $('signout').onclick = function () { ask('signout', { token: token() }).then(null, function () { }).then(function () { setToken(''); location.reload(); }); };
+  function whoLine() { var p = ME.pass; $('whoami').textContent = p && !p.full ? ME.name + ' · ends ' + when(p.expires) + (p.max ? ' · ' + Math.max(0, p.max - p.used) + ' requests left' : '') : (p ? ME.name + ' (owner access)' : 'Owner'); }
+  function enter(me) {
+    var first = !ME; ME = me; $('gate').hidden = true; $('app').hidden = false; whoLine();
+    $('openpasses').hidden = me.role !== 'owner'; $('signout').hidden = !me.pass;
+    var keep = ''; try { keep = localStorage.getItem('hgcc_model') || 'sonnet'; } catch (e) { }
+    $('model').innerHTML = me.models.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === keep ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('');
+    meter(me.usage); if (!first) return;
+    loadChats().then(function () {
+      var want = ''; try { want = localStorage.getItem('hgcc_chat'); } catch (e) { }
+      if (me.busy && CHATS.some(function (c) { return c.id === me.busy; })) want = me.busy;
+      if (want && CHATS.some(function (c) { return c.id === want; })) openChat(want); else if (CHATS[0]) openChat(CHATS[0].id); else empty();
+    });
+  }
+  function fail(e) { if (e && e.signin) { setToken(''); location.reload(); return; } csay(e.message, 'bad'); }
+
+  /* ---- usage */
+  function meter(u) {
+    if (!u) return; function pct(x) { return Math.round(x * 100) + '%'; }
+    $('mapp').style.width = Math.min(100, u.app * 100) + '%'; $('mcap').style.left = (u.cap * 100) + '%'; $('mall').style.width = Math.min(100, (u.used || 0) * 100) + '%';
+    $('mtxt').innerHTML = 'Claude Chat: <b>' + pct(u.app) + '</b> of your 5-hour window (limit ' + pct(u.cap) + ', <b>' + pct(Math.max(0, u.cap - u.app)) + '</b> left)' +
+      (u.used != null ? '<br>Whole window ' + pct(u.used) + ' used · resets ' + clock(u.resetsAt * 1000) : '<br>The window\'s reading comes with the first request');
+  }
+
+  /* ---- chats */
+  function loadChats() { return ask('chats').then(function (m) { CHATS = m.chats; meter(m.usage); drawChats(); }, fail); }
+  function drawChats() {
+    $('chats').innerHTML = CHATS.map(function (c) { return '<button class="ci' + (CHAT && CHAT.id === c.id ? ' on' : '') + '" data-id="' + c.id + '">' + (c.busy ? '<span class="dot">&#9679; </span>' : '') + esc(c.title) + '<small>' + when(c.updated) + (ME.role === 'owner' && c.by && c.by !== 'Owner' ? ' · ' + esc(c.by) : '') + '</small></button>'; }).join('') || '<p style="padding:8px 10px;font-size:12px">No chats yet.</p>';
+    Array.prototype.forEach.call($('chats').querySelectorAll('.ci'), function (b) { b.onclick = function () { openChat(b.dataset.id); }; });
+  }
+  function empty() {
+    CHAT = null; drawChats(); bar2(); busy(false);
+    $('log').innerHTML = '<div class="empty"><b>What should Claude make?</b>Type a request below. Claude Code writes it on the PC, the code shows up here, and it is saved in a new folder' + (ME.out ? ' in<br><code style="font-size:12px">' + esc(ME.out) + '</code>' : ' on the owner\'s PC') + '.<br><br>Ask follow-ups in the same chat to change it. Start a new chat for something new.</div>';
+    try { $('text').focus(); } catch (e) { }
+  }
+  function bar2() { $('path').textContent = CHAT && CHAT.folder ? CHAT.folder : (CHAT ? 'A new folder is made with the first message.' : ''); $('openfolder').hidden = !(CHAT && CHAT.folder && ME.role === 'owner'); $('delchat').hidden = !CHAT; }
+  function openChat(id) {
+    return ask('chat', { chat: id }).then(function (m) {
+      CHAT = m.chat; LIVE = null; try { localStorage.setItem('hgcc_chat', id); } catch (e) { } meter(m.usage);
+      drawChats(); bar2(); $('log').innerHTML = '';
+      if (!CHAT.messages.length && !CHAT.busy) $('log').innerHTML = '<div class="empty"><b>New chat</b>Type what you want made.</div>';
+      CHAT.messages.forEach(addMsg); if (CHAT.live) live(CHAT.live); scrollDown(true); busy(CHAT.busy);
+    }, fail);
+  }
+  $('newchat').onclick = function () { ask('new').then(function (m) { CHATS.unshift(m.chat); CHAT = m.chat; LIVE = null; try { localStorage.setItem('hgcc_chat', CHAT.id); } catch (e) { } drawChats(); bar2(); busy(false); $('log').innerHTML = '<div class="empty"><b>New chat</b>Type what you want made.</div>'; $('text').focus(); }, fail); };
+  $('openfolder').onclick = function () { if (CHAT) ask('open', { chat: CHAT.id }).then(function () { csay('Opened on the PC.', ''); }, fail); };
+  $('delchat').onclick = function () {
+    if (!CHAT || !confirm('Remove this chat from the list? Its folder and files stay on the PC.')) return;
+    ask('delete', { chat: CHAT.id }).then(function () { var id = CHAT.id; CHATS = CHATS.filter(function (c) { return c.id !== id; }); CHAT = null; if (CHATS[0]) openChat(CHATS[0].id); else empty(); }, fail);
+  };
+  function scrollDown(force) { var l = $('log'); if (force || l.scrollHeight - l.scrollTop - l.clientHeight < 160) l.scrollTop = l.scrollHeight; }
+  function addMsg(m) {
+    var e = $('log').querySelector('.empty'); if (e) e.remove();
+    var d = document.createElement('div');
+    if (m.role === 'user') { d.className = 'msg me'; d.innerHTML = '<small>' + esc(m.by || 'You') + ' · ' + when(m.at) + '</small>' + esc(m.text); }
+    else { d.className = 'msg bot'; fillBot(d, m); }
+    $('log').appendChild(d); return d;
+  }
+  function fillBot(d, m) {
+    var h = '<small>Claude · ' + when(m.at) + '</small><div class="md">' + (md(m.text) || (m.err || m.stopped ? '' : '<p>(no reply text)</p>')) + '</div>';
+    if (m.stopped) h += '<div class="stopped">' + esc(m.stopped) + '</div>';
+    if (m.err) h += '<div class="err">' + esc(m.err) + '</div>';
+    var files = m.files || [];
+    if (files.length) h += '<div class="files">' + files.map(function (f) { return '<div class="file"><div class="fh"><span>' + esc(f.path) + '</span><small>' + size(f.size) + '</small>' + (f.text != null ? '<button class="ghost cp">COPY</button>' : '') + '</div>' + (f.text != null ? '<pre' + (files.length > 2 ? ' hidden' : '') + '>' + esc(f.text) + '</pre>' : '') + '</div>'; }).join('') + '</div>';
+    var bits = []; if (m.files) bits.push(files.length + (files.length === 1 ? ' file saved' : ' files saved')); if (m.ms) bits.push(Math.round(m.ms / 1000) + ' s');
+    if (m.spent != null) bits.push('about ' + (m.spent * 100).toFixed(1) + '% of the window'); if (m.model) bits.push(m.model);
+    if (bits.length) h += '<div class="meta">' + bits.join(' · ') + '</div>';
+    d.innerHTML = h;
+    Array.prototype.forEach.call(d.querySelectorAll('.file'), function (el, i) {
+      var f = files[i], pre = el.querySelector('pre'), cp = el.querySelector('.cp');
+      el.querySelector('.fh').onclick = function (e) { if (e.target !== cp && pre) pre.hidden = !pre.hidden; };
+      if (cp) cp.onclick = function () { navigator.clipboard.writeText(f.text).then(function () { cp.textContent = 'COPIED'; setTimeout(function () { cp.textContent = 'COPY'; }, 1200); }, function () { }); };
+    });
+  }
+
+  /* ---- sending, and the run as it happens */
+  function busy(b) {
+    $('send').disabled = !!b; $('stop').hidden = !b; clearInterval(SYNC);
+    if (b) { csay('Claude is working on the PC. You can close this page; it keeps going.'); SYNC = setInterval(sync, 15000); }      /* a missed piece is caught up from the PC's own copy */
+    else csay('Each chat saves its files in a new folder on the PC.');
+  }
+  function live(snap) {
+    if (!LIVE) { LIVE = { text: '', steps: [], el: addMsg({ role: 'assistant', text: '', at: Date.now() }) }; LIVE.el.classList.add('live'); }
+    if (snap) { LIVE.text = snap.text || ''; LIVE.steps = snap.steps || []; }
+    LIVE.el.innerHTML = '<small>Claude · working</small><div class="md">' + (md(LIVE.text) || '<p style="color:#8591a8"><i>Thinking...</i></p>') + '</div>' + (LIVE.steps.length ? '<div class="steps">' + LIVE.steps.slice(-8).map(function (s) { return '<div>' + esc(s) + '</div>'; }).join('') + '</div>' : '');
+    scrollDown();
+  }
+  function sync() { if (!CHAT || document.hidden) return; var id = CHAT.id; ask('chat', { chat: id }).then(function (m) { if (!CHAT || CHAT.id !== id) return; meter(m.usage); if (m.chat.live) live(m.chat.live); else if (LIVE) finish(null, m.chat); }, function () { }); }
+  function finish(msg, chat) {
+    if (LIVE) { if (msg) { LIVE.el.classList.remove('live'); fillBot(LIVE.el, msg); } else LIVE.el.remove(); }
+    if (!msg && chat) { var last = chat.messages[chat.messages.length - 1]; if (last && last.role === 'assistant') addMsg(last); }
+    LIVE = null; busy(false); scrollDown();
+    ask('me').then(function (m) { ME = m.me; whoLine(); meter(m.me.usage); }, function () { }); loadChats();
+    if (CHAT) ask('chat', { chat: CHAT.id }).then(function (m) { if (CHAT && m.chat.id === CHAT.id) { CHAT.folder = m.chat.folder; bar2(); } }, function () { });
+  }
+  L.onEvent = function (m) {
+    if (m.ev !== 'run' || !CHAT || m.chat !== CHAT.id) return; var e = m.e;
+    if (e.t === 'start') { CHAT.folder = e.folder; bar2(); }
+    else if (e.t === 'text') { if (!LIVE) live(); LIVE.text += e.d; live(); }
+    else if (e.t === 'step') { if (!LIVE) live(); LIVE.steps.push(e.d); live(); }
+    else if (e.t === 'usage') meter(e.usage);
+    else if (e.t === 'done') { if (!LIVE) live(); finish(e.msg); if (m.usage) meter(m.usage); }
+  };
+  L.onState = function (up) { if (!ME) return; if (!up) csay('Lost the line to the PC. Reconnecting...', 'bad'); else { csay(LIVE ? 'Back. Claude is still working.' : 'Each chat saves its files in a new folder on the PC.'); if (CHAT) sync(); } };
+  function send() {
+    var text = $('text').value.trim(); if (!text) return;
+    try { localStorage.setItem('hgcc_model', $('model').value); } catch (e) { }
+    $('send').disabled = true; csay('Sending...');
+    var mine = addMsg({ role: 'user', text: text, at: Date.now(), by: ME.role === 'owner' && !ME.pass ? 'You' : ME.name }); live(); scrollDown(true);      /* shown at once, taken back if the PC says no */
+    (CHAT ? Promise.resolve() : ask('new').then(function (m) { CHAT = m.chat; CHATS.unshift(m.chat); try { localStorage.setItem('hgcc_chat', CHAT.id); } catch (e) { } })).then(function () {
+      return ask('send', { chat: CHAT.id, text: text, model: $('model').value });
+    }).then(function () { $('text').value = ''; busy(true); loadChats().then(bar2); },
+      function (e) { mine.remove(); if (LIVE) { LIVE.el.remove(); LIVE = null; } $('send').disabled = false; fail(e); });
+  }
+  $('send').onclick = send;
+  $('text').onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('send').disabled) send(); } };
+  $('stop').onclick = function () { if (CHAT) ask('stop', { chat: CHAT.id }).then(null, fail); };
+
+  /* ---- passes */
+  function drawPasses() {
+    ask('passes').then(function (m) {
+      $('plist').innerHTML = m.passes.map(function (p) { return '<tr class="' + (p.live ? '' : 'off') + '"><td>' + esc(p.user) + '</td><td>' + esc(p.label || '') + (p.full ? ' (owner)' : '') + '</td><td>' + (p.revoked ? 'taken back' : (Date.now() > p.expires ? 'ended ' : '') + when(p.expires)) + '</td><td>' + p.used + (p.max ? ' / ' + p.max : '') + '</td><td>' + (p.live ? '<button class="ghost" data-r="' + p.id + '">TAKE BACK</button>' : '') + '</td></tr>'; }).join('') || '<tr><td colspan="5" class="off">No passes yet.</td></tr>';
+      Array.prototype.forEach.call($('plist').querySelectorAll('[data-r]'), function (b) { b.onclick = function () { ask('revoke', { pass: b.dataset.r }).then(drawPasses, fail); }; });
+    }, fail);
+  }
+  $('openpasses').onclick = function () { $('passes').hidden = false; $('newpass').hidden = true; drawPasses(); };
+  $('pclose').onclick = function () { $('passes').hidden = true; };
+  $('passes').onclick = function (e) { if (e.target.id === 'passes') $('passes').hidden = true; };
+  $('pmake').onclick = function () {
+    $('pmake').disabled = true;
+    ask('makepass', { label: $('plabel').value, hours: +$('phours').value, max: +$('pmax').value, full: $('pfull').checked }).then(function (m) {
+      $('pmake').disabled = false; $('newpass').hidden = false; $('plabel').value = ''; $('pfull').checked = false;
+      $('newpass').innerHTML = '<div>User: <b>' + esc(m.pass.user) + '</b></div><div>Pass: <b>' + esc(m.password) + '</b></div><div style="font-family:system-ui;font-size:12px;color:#8591a8;margin-top:6px">Write it down now: the pass is shown only once. They open Claude Chat the same way you do (the Claude Chat paste-in code). Ends ' + when(m.pass.expires) + '.</div>';
+      drawPasses();
+    }, function (e) { $('pmake').disabled = false; alert(e.message); });
+  };
+
+  /* ---- start */
+  if (!SUB || !window.mqtt) { showGate(!SUB ? 'This browser cannot do the encryption Claude Chat needs (open it from its https page, not a file).' : 'Could not download part of the page (cdn.jsdelivr.net may be blocked). Try again.', 'bad', false); return; }
+  /* the page started without a script error: tell loader.html this version is good (it falls back to the last good one otherwise) */
+  try { if (window.CC_SITE) localStorage.setItem('cc_site_good', String(window.CC_SITE)); } catch (e) { }
+  keys().then(function () { connect(0); var started = false; L.onState = (function (orig) { return function (up, why) { if (up && !started) { started = true; hello(); } else if (!started && why === 'none') gsay('Could not reach Grapevine\'s message servers. Trying again...', 'bad'); orig(up, why); }; })(L.onState); },
+    function (e) { showGate('Could not start the encryption: ' + e.message, 'bad', false); });
+})();
+</script>
+</body>
+</html>
