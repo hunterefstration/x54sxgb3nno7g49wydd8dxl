@@ -366,7 +366,7 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
   };
   L.onState = function (up) { if (!ME) return; if (!up) csay('Lost the line to the PC. Reconnecting...', 'bad'); else { csay(LIVE ? 'Back. Claude is still working.' : 'Each chat saves its files in a new folder on the PC.'); if (CHAT) sync(); } };
   /* ---- attached files: text files travel inside the message itself, between [[file: name]] markers */
-  var FILES = [], MAXMSG = 12000;
+  var FILES = [], MAXMSG = 400000;     /* the page allows big files; the PC has the last word and answers with an error if it is too much */
   function userHtml(t) {
     var re = /\[\[file: ([^\]\n]+)\]\]\n([\s\S]*?)\n\[\[\/file\]\]/g, h = '', last = 0, m;
     t = String(t || '');
@@ -380,7 +380,7 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
   }
   function addFiles(list) {
     Array.prototype.forEach.call(list, function (f) {
-      if (f.size > MAXMSG) { csay(f.name + ' is too big (' + size(f.size) + '). The limit is about 12 KB of text per message.', 'bad'); return; }
+      if (f.size > MAXMSG) { csay(f.name + ' is too big (' + size(f.size) + '). The limit is about ' + size(MAXMSG) + ' per message.', 'bad'); return; }
       var r = new FileReader();
       r.onload = function () {
         var t = String(r.result || '');
