@@ -65,6 +65,14 @@ main { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 #composer .row { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
 #csay { flex: 1; font-size: 12px; color: #8591a8; min-width: 160px; } #csay.bad { color: #ff9a8a; }
 #composer select { padding: 8px 10px; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; } #chips:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 8px; background: #17202f; border: 1px solid #33405a; padding: 4px 6px 4px 10px; font: 12px Consolas, monospace; color: #dfe5f0; }
+.chip small { color: #6f7b92; } .chip button { padding: 2px 7px; font-size: 12px; letter-spacing: 0; }
+#composer.drag textarea { border-color: #5ee0c6; background: #0d1a1a; }
+#attach { padding: 8px 12px; }
+.msg.me details { margin-top: 6px; background: #0f2f2a; border: 1px solid #2c6b5a; white-space: normal; }
+.msg.me summary { cursor: pointer; padding: 5px 10px; font: 12.5px Consolas, monospace; }
+.msg.me details pre { margin: 0; padding: 8px 10px; max-height: 300px; overflow: auto; font: 12px/1.45 Consolas, monospace; white-space: pre; border-top: 1px solid #2c6b5a; }
 #passes { position: fixed; inset: 0; background: rgba(4, 6, 10, .75); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 5; }
 #passes .card { width: min(660px, 96vw); max-height: 92vh; overflow: auto; padding: 20px 22px; }
 #passes h2 { margin: 0 0 4px; font: 900 18px/1.2 "Arial Black", Roboto, sans-serif; letter-spacing: .1em; }
@@ -110,8 +118,11 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
     <div id="bar2"><span class="path" id="path"></span><button class="ghost" id="openfolder" hidden>OPEN FOLDER ON THE PC</button><button class="ghost" id="delchat" hidden>REMOVE CHAT</button></div>
     <div id="log"></div>
     <div id="composer">
-      <textarea id="text" maxlength="12000" placeholder="Tell Claude what to make. Enter sends, Shift+Enter for a new line."></textarea>
+      <div id="chips"></div>
+      <textarea id="text" maxlength="12000" placeholder="Tell Claude what to make. Enter sends, Shift+Enter for a new line. Drop text files here or use ATTACH."></textarea>
+      <input type="file" id="fileinp" multiple hidden>
       <div class="row">
+        <button class="ghost" id="attach" title="Send text files (code, notes, CSV, JSON...) along with your message">ATTACH FILES</button>
         <span id="csay"></span>
         <select id="model" title="Which Claude model does the request"></select>
         <button class="red" id="stop" hidden>STOP</button>
@@ -304,7 +315,7 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
   function addMsg(m) {
     var e = $('log').querySelector('.empty'); if (e) e.remove();
     var d = document.createElement('div');
-    if (m.role === 'user') { d.className = 'msg me'; d.innerHTML = '<small>' + esc(m.by || 'You') + ' · ' + when(m.at) + '</small>' + esc(m.text); }
+    if (m.role === 'user') { d.className = 'msg me'; d.innerHTML = '<small>' + esc(m.by || 'You') + ' · ' + when(m.at) + '</small>' + userHtml(m.text); }
     else { d.className = 'msg bot'; fillBot(d, m); }
     $('log').appendChild(d); return d;
   }
@@ -354,14 +365,49 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
     else if (e.t === 'done') { if (!LIVE) live(); finish(e.msg); if (m.usage) meter(m.usage); }
   };
   L.onState = function (up) { if (!ME) return; if (!up) csay('Lost the line to the PC. Reconnecting...', 'bad'); else { csay(LIVE ? 'Back. Claude is still working.' : 'Each chat saves its files in a new folder on the PC.'); if (CHAT) sync(); } };
+  /* ---- attached files: text files travel inside the message itself, between [[file: name]] markers */
+  var FILES = [], MAXMSG = 12000;
+  function userHtml(t) {
+    var re = /\[\[file: ([^\]\n]+)\]\]\n([\s\S]*?)\n\[\[\/file\]\]/g, h = '', last = 0, m;
+    t = String(t || '');
+    while ((m = re.exec(t))) { h += esc(t.slice(last, m.index)); h += '<details><summary>&#128206; ' + esc(m[1]) + '</summary><pre>' + esc(m[2]) + '</pre></details>'; last = re.lastIndex; }
+    return h + esc(t.slice(last)).replace(/\s+$/, '');
+  }
+  function fileBlocks() { return FILES.map(function (f) { return '[[file: ' + f.name + ']]\n' + f.text + '\n[[/file]]'; }).join('\n'); }
+  function chips() {
+    $('chips').innerHTML = FILES.map(function (f, i) { return '<span class="chip">&#128206; ' + esc(f.name) + ' <small>' + size(f.text.length) + '</small><button class="ghost" data-i="' + i + '" title="Remove">&times;</button></span>'; }).join('');
+    Array.prototype.forEach.call($('chips').querySelectorAll('button'), function (b) { b.onclick = function () { FILES.splice(+b.dataset.i, 1); chips(); }; });
+  }
+  function addFiles(list) {
+    Array.prototype.forEach.call(list, function (f) {
+      if (f.size > MAXMSG) { csay(f.name + ' is too big (' + size(f.size) + '). The limit is about 12 KB of text per message.', 'bad'); return; }
+      var r = new FileReader();
+      r.onload = function () {
+        var t = String(r.result || '');
+        if (t.indexOf('\u0000') >= 0 || t.indexOf('�') >= 0) { csay(f.name + ' is not a plain text file. Only text files (code, notes, CSV, JSON...) can be sent.', 'bad'); return; }
+        FILES = FILES.filter(function (x) { return x.name !== f.name; }); FILES.push({ name: f.name, text: t }); chips(); csay('');
+      };
+      r.onerror = function () { csay('Could not read ' + f.name + '.', 'bad'); };
+      r.readAsText(f);
+    });
+  }
+  $('attach').onclick = function () { $('fileinp').click(); };
+  $('fileinp').onchange = function () { addFiles(this.files); this.value = ''; };
+  var comp = $('composer');
+  comp.ondragover = function (e) { e.preventDefault(); comp.classList.add('drag'); };
+  comp.ondragleave = function () { comp.classList.remove('drag'); };
+  comp.ondrop = function (e) { e.preventDefault(); comp.classList.remove('drag'); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); };
+
   function send() {
-    var text = $('text').value.trim(); if (!text) return;
+    var text = $('text').value.trim(); if (!text && !FILES.length) return;
+    if (FILES.length) { if (!text) text = 'Here are the files I attached. Please look at them.'; text += '\n\n' + fileBlocks(); }
+    if (text.length > MAXMSG) { csay('Message plus files is ' + text.length + ' characters; the limit is ' + MAXMSG + '. Remove a file or shorten it.', 'bad'); return; }
     try { localStorage.setItem('hgcc_model', $('model').value); } catch (e) { }
     $('send').disabled = true; csay('Sending...');
     var mine = addMsg({ role: 'user', text: text, at: Date.now(), by: ME.role === 'owner' && !ME.pass ? 'You' : ME.name }); live(); scrollDown(true);      /* shown at once, taken back if the PC says no */
     (CHAT ? Promise.resolve() : ask('new').then(function (m) { CHAT = m.chat; CHATS.unshift(m.chat); try { localStorage.setItem('hgcc_chat', CHAT.id); } catch (e) { } })).then(function () {
       return ask('send', { chat: CHAT.id, text: text, model: $('model').value });
-    }).then(function () { $('text').value = ''; busy(true); loadChats().then(bar2); },
+    }).then(function () { $('text').value = ''; FILES = []; chips(); busy(true); loadChats().then(bar2); },
       function (e) { mine.remove(); if (LIVE) { LIVE.el.remove(); LIVE = null; } $('send').disabled = false; fail(e); });
   }
   $('send').onclick = send;
