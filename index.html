@@ -268,7 +268,7 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
     $('openpasses').hidden = me.role !== 'owner'; $('signout').hidden = !me.pass;
     var keep = ''; try { keep = localStorage.getItem('hgcc_model') || 'sonnet'; } catch (e) { }
     $('model').innerHTML = me.models.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === keep ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('');
-    meter(me.usage); if (!first) return;
+    meter(me.usage); if (!first) return; probeUpload();
     loadChats().then(function () {
       var want = ''; try { want = localStorage.getItem('hgcc_chat'); } catch (e) { }
       if (me.busy && CHATS.some(function (c) { return c.id === me.busy; })) want = me.busy;
@@ -367,10 +367,17 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
   L.onState = function (up) { if (!ME) return; if (!up) csay('Lost the line to the PC. Reconnecting...', 'bad'); else { csay(LIVE ? 'Back. Claude is still working.' : 'Each chat saves its files in a new folder on the PC.'); if (CHAT) sync(); } };
   /* ---- attached files: text files travel inside the message itself, between [[file: name]] markers */
   var FILES = [], MAXMSG = 40000;     /* one message goes out as ONE publish on a public broker; much bigger and the broker cuts the line */
+  var UPOK = false, UCH = 20000, UPMAX = 400000;      /* UPOK: the PC's helper has the 'upload' op (files sent in pieces, kept in the chat's folder) */
+  function lim() { return UPOK ? UPMAX : MAXMSG; }
+  function probeUpload() { ask('upload', { probe: 1 }).then(function (m) { if (m && m.chunk) { UPOK = true; UCH = Math.max(2000, Math.min(m.chunk, 20000)); if (m.max) UPMAX = m.max; } }, function () { }); }
   function userHtml(t) {
-    var re = /\[\[file: ([^\]\n]+)\]\]\n([\s\S]*?)\n\[\[\/file\]\]/g, h = '', last = 0, m;
+    var re = /\[\[file: ([^\]\n]+)\]\]\n([\s\S]*?)\n\[\[\/file\]\]|\[\[upload: ([^\]\n]+)\]\]/g, h = '', last = 0, m;
     t = String(t || '');
-    while ((m = re.exec(t))) { h += esc(t.slice(last, m.index)); h += '<details><summary>&#128206; ' + esc(m[1]) + '</summary><pre>' + esc(m[2]) + '</pre></details>'; last = re.lastIndex; }
+    while ((m = re.exec(t))) {
+      h += esc(t.slice(last, m.index));
+      h += m[3] != null ? '<details><summary>&#128206; ' + esc(m[3]) + ' (saved in the chat folder)</summary></details>' : '<details><summary>&#128206; ' + esc(m[1]) + '</summary><pre>' + esc(m[2]) + '</pre></details>';
+      last = re.lastIndex;
+    }
     return h + esc(t.slice(last)).replace(/\s+$/, '');
   }
   function fileBlocks() { return FILES.map(function (f) { return '[[file: ' + f.name + ']]\n' + f.text + '\n[[/file]]'; }).join('\n'); }
@@ -380,7 +387,7 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
   }
   function addFiles(list) {
     Array.prototype.forEach.call(list, function (f) {
-      if (f.size > MAXMSG) { csay(f.name + ' is too big (' + size(f.size) + '). The limit is about ' + size(MAXMSG) + ' per message.', 'bad'); return; }
+      if (f.size > lim()) { csay(f.name + ' is too big (' + size(f.size) + '). The limit is ' + size(lim()) + (UPOK ? ' per file.' : ' per message (big files need the PC helper update).'), 'bad'); return; }
       var r = new FileReader();
       r.onload = function () {
         var t = String(r.result || '');
@@ -400,13 +407,22 @@ td button { padding: 5px 8px; font-size: 10.5px; } .off { color: #6f7b92; }
 
   function send() {
     var text = $('text').value.trim(); if (!text && !FILES.length) return;
-    if (FILES.length) { if (!text) text = 'Here are the files I attached. Please look at them.'; text += '\n\n' + fileBlocks(); }
+    var sendFiles = UPOK ? FILES.slice() : [];
+    if (FILES.length) {
+      if (!text) text = 'Here are the files I attached. Please look at them.';
+      text += '\n\n' + (UPOK ? FILES.map(function (f) { return '[[upload: ' + f.name + ' | ' + size(f.text.length) + ']]'; }).join('\n') + '\n(These files were saved in this chat\'s folder. Read them from there.)' : fileBlocks());
+    }
     if (text.length > MAXMSG) { csay('Message plus files is ' + text.length + ' characters; the limit is ' + MAXMSG + '. Remove a file or shorten it.', 'bad'); return; }
     try { localStorage.setItem('hgcc_model', $('model').value); } catch (e) { }
     $('send').disabled = true; csay('Sending...');
     var mine = addMsg({ role: 'user', text: text, at: Date.now(), by: ME.role === 'owner' && !ME.pass ? 'You' : ME.name }); live(); scrollDown(true);      /* shown at once, taken back if the PC says no */
     (CHAT ? Promise.resolve() : ask('new').then(function (m) { CHAT = m.chat; CHATS.unshift(m.chat); try { localStorage.setItem('hgcc_chat', CHAT.id); } catch (e) { } })).then(function () {
-      return ask('send', { chat: CHAT.id, text: text, model: $('model').value });
+      var ups = [], chain = Promise.resolve();      /* each file goes up in pieces, one after another, each piece small enough for the broker */
+      sendFiles.forEach(function (f) {
+        var id = rid(), n = Math.max(1, Math.ceil(f.text.length / UCH)); ups.push({ id: id, name: f.name, n: n });
+        for (var i = 0; i < n; i++) (function (i) { chain = chain.then(function () { csay('Sending ' + f.name + ' ' + (i + 1) + '/' + n + '...'); return ask('upload', { chat: CHAT.id, up: id, i: i, n: n, name: f.name, d: f.text.slice(i * UCH, (i + 1) * UCH) }); }); })(i);
+      });
+      return chain.then(function () { csay('Sending...'); return ask('send', { chat: CHAT.id, text: text, model: $('model').value, ups: ups }); });
     }).then(function () { $('text').value = ''; FILES = []; chips(); busy(true); loadChats().then(bar2); },
       function (e) { mine.remove(); if (LIVE) { LIVE.el.remove(); LIVE = null; } $('send').disabled = false; fail(e); });
   }
